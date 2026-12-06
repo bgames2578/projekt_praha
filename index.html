@@ -15,11 +15,14 @@
   <div id="toasty" aria-live="polite"></div>
   <noscript>Tato hra potřebuje zapnutý JavaScript.</noscript>
 
-  <script src="1-firebase-klice.js"></script>
-  <script src="2-nastaveni.js"></script>
-  <script src="3-ukoly-a-karty.js"></script>
-  <script src="logic.js"></script>
-  <script src="store.js"></script>
-  <script src="app.js"></script>
+  <!-- Skripty se načítají s čerstvým číslem, aby prohlížeč nikdy nepoužil starou verzi z mezipaměti. -->
+  <script>
+    (function () {
+      var v = Date.now();
+      ['1-firebase-klice.js', '2-nastaveni.js', '3-ukoly-a-karty.js', 'logic.js', 'store.js', 'app.js'].forEach(function (f) {
+        document.write('<script src="' + f + '?v=' + v + '"><\/script>');
+      });
+    })();
+  </script>
 </body>
 </html>

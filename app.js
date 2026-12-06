@@ -6,6 +6,7 @@
   var L = window.Logika, P = window.Pamet, store = window.vytvorUloziste();
   var $app = document.getElementById('app'), $sheet = document.getElementById('sheet'), $toasty = document.getElementById('toasty');
 
+  var VERZE = '6. 12. 2026 · pravidla a karty';
   var S = null;                 // stav hry
   var cerstvy = false;          // true = data přišla ze serveru (ne jen z mezipaměti)
   var sit = { online: false };
@@ -126,7 +127,7 @@
         '<form class="box" id="formLogin"><label class="pole">Název týmu<input id="jmeno" maxlength="24" autocomplete="off" placeholder="např. Rychlí holubi"></label>' +
         '<button class="btn siroke" type="submit">Hrát</button><p class="tlumeny mezera">Parťák zadá na svém telefonu stejný název a uvidí totéž.</p></form>' +
         '<h2>Už přihlášené týmy</h2><div id="tymy"></div>' +
-        '<button class="btn sekundarni siroke mezera" data-a="adminVstup">🔑 Organizátor</button></div>';
+        '<button class="btn sekundarni siroke mezera" data-a="adminVstup">🔑 Organizátor</button><p class="tlumeny mezera" style="text-align:center">Verze: ' + e(VERZE) + '</p></div>';
     }
     document.getElementById('pruhy').innerHTML = pruhy();
     document.getElementById('nazev').textContent = L.cfg(S).nazevHry;
@@ -472,7 +473,7 @@
       '<p class="tlumeny">Ťukni na tým pro úpravu bodů, vlivu a karet.</p>' +
       '<h2>Nastavení</h2><div class="sloupec"><button class="btn sekundarni" data-a="adminPromenne">⚙️ Všechny proměnné</button><button class="btn sekundarni" data-a="adminUkoly">📝 Úkoly a bodování</button><button class="btn sekundarni" data-a="adminKarty">🃏 Karty a šance na ně</button><button class="btn sekundarni" data-a="adminPravidla">📖 Texty pravidel</button></div>' +
       '<h2>Provincie</h2><div class="box">' + mapa() + '</div>' + seznamProvincii(null) +
-      '<h2>Nebezpečná zóna</h2><div class="sloupec"><button class="btn nebezpeci" data-a="adminReset">🗑 Resetovat hru</button><button class="btn sekundarni" data-a="adminOdejit">Odhlásit organizátora</button></div></main>';
+      '<h2>Nebezpečná zóna</h2><div class="sloupec"><button class="btn nebezpeci" data-a="adminReset">🗑 Resetovat hru</button><button class="btn sekundarni" data-a="adminOdejit">Odhlásit organizátora</button></div><p class="tlumeny mezera" style="text-align:center">Verze aplikace: ' + e(VERZE) + '</p></main>';
   }
 
   function sheetCasy() {
