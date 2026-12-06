@@ -57,6 +57,7 @@
     s.game.revealed = !!s.game.revealed;
     s.settings = s.settings || {};
     s.taskEdits = s.taskEdits || {};
+    s.customTasks = s.customTasks || {};
     s.cardEdits = s.cardEdits || {};
     s.teams = s.teams || {};
     s.influence = s.influence || {};
@@ -92,15 +93,22 @@
     });
     return c;
   }
+  /* Úkoly přidané organizátorem v aplikaci (s.customTasks) se přidávají k úkolům ze souboru. */
+  function vlastni(s, prokl) {
+    var m = s.customTasks || {};
+    return Object.keys(m).filter(function (id) { return !!m[id].prokl === prokl; }).map(function (id) {
+      return Object.assign({ aktivni: true }, m[id], (s.taskEdits || {})[id] || {}, { id: id, prokl: prokl });
+    });
+  }
   function ukoly(s) {
     return root.UKOLY.map(function (u) {
       return Object.assign({ aktivni: true, prokl: false }, u, (s.taskEdits || {})[u.id] || {});
-    });
+    }).concat(vlastni(s, false));
   }
   function prokleteUkoly(s) {
     return root.PROKLETE_UKOLY.map(function (u) {
       return Object.assign({ aktivni: true }, u, (s.taskEdits || {})[u.id] || {}, { prokl: true });
-    });
+    }).concat(vlastni(s, true));
   }
   function ukol(s, id) {
     return ukoly(s).concat(prokleteUkoly(s)).find(function (u) { return u.id === id; }) || null;
@@ -525,6 +533,33 @@
       }
       Object.keys(s.teams).forEach(function (tid) { doplnSloty(s, s.teams[tid], env); });
       return { zprava: 'Úkol uložen.' };
+    },
+    adminUkolNove: function (s, a, env) {
+      var seznam = (a.polozky || []).filter(function (p) { return p && String(p.text || '').trim(); });
+      if (!seznam.length) chyba('Napiš aspoň jeden úkol.');
+      if (seznam.length > 60) chyba('Najednou lze přidat nejvýš 60 úkolů.');
+      var prokl = a.kat === 'prokleti';
+      if (!prokl && !root.KATEGORIE[a.kat]) chyba('Vyber kategorii.');
+      var body = Math.round(Number(a.body));
+      if (!isFinite(body) || body < 0) chyba('Body musí být nezáporné číslo.');
+      seznam.forEach(function (p) {
+        var text = String(p.text).trim().slice(0, 600);
+        var t = { nazev: String(p.nazev || '').trim().slice(0, 60) || text.slice(0, 30).trim(), text: text, body: body, aktivni: true, prokl: prokl };
+        if (prokl) t.postih = 0; else t.kat = a.kat;
+        s.customTasks['c' + (++s.seq)] = t;
+      });
+      Object.keys(s.teams).forEach(function (tid) { doplnSloty(s, s.teams[tid], env); });
+      return { zprava: 'Přidáno úkolů: ' + seznam.length };
+    },
+    adminUkolSmaz: function (s, a, env) {
+      if (!s.customTasks[a.id]) chyba('Smazat jde jen úkol přidaný v aplikaci. Úkol ze souboru můžeš vypnout.');
+      delete s.customTasks[a.id]; delete s.taskEdits[a.id];
+      Object.keys(s.teams).forEach(function (tid) {
+        var t = s.teams[tid];
+        t.curseQueue = t.curseQueue.filter(function (q) { return q.ukol !== a.id; });
+        t.slots.forEach(function (x, i) { if (x.ukol === a.id) { x.ukol = null; x.prokl = false; losuj(s, t, i, env); } });
+      });
+      return { zprava: 'Úkol smazán.' };
     },
     adminKartaDef: function (s, a) {
       if (a.patch) s.cardEdits[a.id] = a.patch; else delete s.cardEdits[a.id];

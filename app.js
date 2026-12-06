@@ -466,7 +466,21 @@
   function sheetUkoly() {
     otevri({ html: function () {
       function r(u) { return '<button class="volba" data-a="adminUkol" data-id="' + u.id + '"><span style="flex:1">' + (u.aktivni ? '' : '🚫 ') + e(u.nazev) + '<small>' + e(u.text) + '</small></span><b>' + u.body + '</b></button>'; }
-      return '<h2>📝 Úkoly</h2>' + Object.keys(window.KATEGORIE).map(function (k) { var l = L.ukoly(S).filter(function (u) { return u.kat === k; }); return '<h2 class="mezera">' + window.KATEGORIE[k].nazev + ' (' + l.filter(function (u) { return u.aktivni; }).length + ' aktivních)</h2>' + l.map(r).join(''); }).join('') + '<h2 class="mezera">💀 Prokleté</h2>' + L.prokleteUkoly(S).map(r).join('') + tlacitka();
+      return '<h2>📝 Úkoly</h2><button class="btn siroke" data-a="ukolNovy">➕ Přidat nové úkoly</button>' + Object.keys(window.KATEGORIE).map(function (k) { var l = L.ukoly(S).filter(function (u) { return u.kat === k; }); return '<h2 class="mezera">' + window.KATEGORIE[k].nazev + ' (' + l.filter(function (u) { return u.aktivni; }).length + ' aktivních)</h2>' + l.map(r).join(''); }).join('') + '<h2 class="mezera">💀 Prokleté</h2>' + L.prokleteUkoly(S).map(r).join('') + tlacitka();
+    } });
+  }
+  function sheetUkolNovy() {
+    otevri({ html: function () {
+      return '<h2>➕ Nové úkoly</h2><label class="pole">Kategorie<select id="nK"><option value="lehky">Lehký</option><option value="stredni">Střední</option><option value="tezky">Těžký</option><option value="prokleti">💀 Prokletý</option></select></label>' +
+        '<label class="pole">Body za každý z nich<input id="nB" type="number" min="0" value="20"></label>' +
+        '<label class="pole">Úkoly – každý na nový řádek<textarea id="nT" rows="8" placeholder="Pozdrav pět lidí\nHolubí tanec: Natoč 10s video, jak tančíš s holubem."></textarea></label>' +
+        '<p class="tlumeny">Řádek může být jen zadání, nebo <b>Název: zadání</b>. Doporučené body: lehký 10–15, střední 20–25, těžký 35–45, prokletý 10–20. Cokoli půjde dál upravit v seznamu úkolů.</p>' + tlacitka('Přidat', 'hlavni');
+    }, potvrdit: function () {
+      var polozky = document.getElementById('nT').value.split('\n').map(function (r) { return r.trim(); }).filter(Boolean).map(function (r) {
+        var i = r.indexOf(': ');
+        return i > 0 && i <= 40 ? { nazev: r.slice(0, i), text: r.slice(i + 2) } : { nazev: '', text: r };
+      });
+      akce({ typ: 'adminUkolNove', kat: document.getElementById('nK').value, body: document.getElementById('nB').value, polozky: polozky }, function (r) { toast(r.zprava); sheetUkoly(); });
     } });
   }
   function sheetUkol(id) {
@@ -475,7 +489,7 @@
       return '<h2>' + e(u.nazev) + '</h2><label class="pole">Název<input id="uN" value="' + e(u.nazev) + '"></label><label class="pole">Zadání<textarea id="uT" rows="5">' + e(u.text) + '</textarea></label><label class="pole">Body<input id="uB" type="number" min="0" value="' + u.body + '"></label>' +
         (u.prokl ? '<label class="pole">Postih za nepovedení (0 = nelze vzdát)<input id="uP" type="number" min="0" value="' + (u.postih || 0) + '"></label>' : '<label class="pole">Kategorie<select id="uK">' + Object.keys(window.KATEGORIE).map(function (k) { return '<option value="' + k + '"' + (u.kat === k ? ' selected' : '') + '>' + window.KATEGORIE[k].nazev + '</option>'; }).join('') + '</select></label>') +
         (u.bonus ? '<label class="pole">Body za bonus<input id="uX" type="number" min="0" value="' + u.bonus.body + '"></label>' : '') +
-        '<label class="zaskrt"><input id="uA" type="checkbox"' + (u.aktivni ? ' checked' : '') + '>Úkol je aktivní (vypnutý se týmům zdarma nahradí)</label><button class="btn sekundarni siroke" data-a="ukolVychozi" data-id="' + id + '">Obnovit ze souboru</button>' + tlacitka('Uložit', 'hlavni');
+        '<label class="zaskrt"><input id="uA" type="checkbox"' + (u.aktivni ? ' checked' : '') + '>Úkol je aktivní (vypnutý se týmům zdarma nahradí)</label>' + (S.customTasks[id] ? '<button class="btn nebezpeci siroke" data-a="ukolSmaz" data-id="' + id + '">🗑 Smazat tento úkol</button>' : '<button class="btn sekundarni siroke" data-a="ukolVychozi" data-id="' + id + '">Obnovit ze souboru</button>') + tlacitka('Uložit', 'hlavni');
     }, potvrdit: function () {
       function v(x) { return document.getElementById(x); }
       var p = { nazev: v('uN').value.trim() || u.nazev, text: v('uT').value.trim() || u.text, body: Math.max(0, Number(v('uB').value) || 0), aktivni: v('uA').checked };
@@ -564,6 +578,8 @@
     promenneVychozi: function () { akce({ typ: 'adminNastaveni', hodnoty: {} }); },
     adminUkoly: sheetUkoly,
     adminUkol: function (el) { sheetUkol(el.dataset.id); },
+    ukolNovy: sheetUkolNovy,
+    ukolSmaz: function (el) { var id = el.dataset.id; potvrd('Smazat úkol?', 'Úkol zmizí všem týmům (i těm, kdo ho mají právě v ruce).', 'Smazat', function () { akce({ typ: 'adminUkolSmaz', id: id }, function (r) { toast(r.zprava); sheetUkoly(); }); }, 'nebezpeci'); },
     ukolVychozi: function (el) { akce({ typ: 'adminUkol', id: el.dataset.id, patch: null }); },
     adminKarty: sheetKartyAdmin,
     adminKartaDef: function (el) { sheetKartaDef(el.dataset.id); },
