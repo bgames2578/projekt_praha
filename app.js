@@ -237,11 +237,15 @@
     if (!t.cards.length) h += '<div class="box prazdno"><div class="velke">🃏</div><h3>Zatím žádné karty</h3><p class="tlumeny">Kartu dostanete za každé ' + L.cfg(S).ukoluNaKartu + ' splněné úkoly.</p></div>';
     t.cards.forEach(function (k) {
       var d = L.karta(S, k.id); if (!d) return;
-      var btn;
+      var btn, nahled = '';
+      if (d.akce === 'prokleti') {
+        var pk = k.prokl ? L.ukol(S, k.prokl) : null;
+        if (pk && pk.prokl && pk.aktivni) nahled = '<p class="mezera"><b>💀 Padlo vám: ' + e(pk.nazev) + '</b><br>' + e(pk.text) + '</p>';
+      }
       if (d.typ === 'pasivni') btn = '<p class="tlumeny mezera">✅ Aktivní sama od sebe, nic nemačkejte.</p>';
       else if (d.typ === 'pred_splnenim') btn = '<button class="btn siroke ' + (k.armed ? 'sekundarni' : '') + '" data-a="pripravit" data-uid="' + k.uid + '" data-armed="' + (k.armed ? '0' : '1') + '">' + (k.armed ? 'Zrušit aktivaci' : 'Aktivovat na další úkol') + '</button>';
       else btn = '<button class="btn siroke ' + (d.typ === 'utok' ? 'nebezpeci' : '') + '" data-a="pouzit" data-uid="' + k.uid + '"' + (f.hraje ? '' : ' disabled') + '>' + (d.typ === 'utok' ? 'Vybrat oběť' : 'Použít') + '</button>';
-      h += '<div class="box karta-vyhody ' + (k.armed ? 'armed' : '') + '"><div class="ikona">' + d.ikona + '</div><div class="obsah"><h3>' + e(d.nazev) + '</h3><p>' + e(L.popisKarty(d)) + '</p>' + btn + '</div></div>';
+      h += '<div class="box karta-vyhody ' + (k.armed ? 'armed' : '') + '"><div class="ikona">' + d.ikona + '</div><div class="obsah"><h3>' + e(d.nazev) + '</h3><p>' + e(L.popisKarty(d)) + '</p>' + nahled + btn + '</div></div>';
     });
     if (t.bets.length) {
       h += '<h2>Vaše sázky</h2>' + t.bets.map(function (b) {
@@ -313,24 +317,68 @@
     return h + '<div class="box">' + mapa() + '<p class="tlumeny">Barva = kdo provincii právě drží. Ťukni na ni pro detail.</p></div>' + seznamProvincii(t.id);
   }
 
+  /* ---- Pravidla: výchozí texty (organizátor je může v aplikaci upravit) ------ */
+  function pravidlaVychozi() {
+    return [
+      { id: 'zakaz', styl: 'zakaz', nadpis: '🚫 PŘÍSNÝ ZÁKAZ POUŽÍVÁNÍ AI PŘI HŘE', text: 'Platí po celou dobu hry. Nepoužívejte chatboty ani jiné AI nástroje.' },
+      { id: 'sraz', styl: 'pozor', nadpis: '🚆 Sraz před odjezdem vlaku', text: '**Kde:** {srazMisto}\n**Kdy:** {srazCas}\n\n{vlakInfo}\n\n**Penalizace za zpoždění: −{penaleZaMinutu} b. za každou započatou minutu.**' },
+      { id: 'pomucky', styl: '', nadpis: '✅ Povolené pomůcky', text: '- Mapy.cz\n- IDOS a PID Lítačka' },
+      { id: 'ukoly', styl: '', nadpis: '🎯 Úkoly', text: '- Máte vždy 3 úkoly: lehký, střední a těžký. Když kategorie dojde, přijde úkol z jiné.\n- Po splnění ťukněte na „Splněno“ a vyberte provincii, kde jste úkol dokončili.\n- Fotky a videa posílejte do {skupinaProFotky}.\n- Výměna úkolu stojí {cenaVymeny} b. a nepočítá se do zisku karty.\n- Za každé {ukoluNaKartu} splněné úkoly dostanete náhodnou kartu.' },
+      { id: 'provincie', styl: '', nadpis: '🗺️ Provincie', text: 'Praha je rozdělená linkami metra A, B a C na 7 provincií. Hranice si hlídejte v Mapy.cz.\n\n{seznamProvincii}\n\nSplněný úkol = +{vlivZaUkol} vliv v dané provincii. Drží ji tým s nejvyšším vlivem.\n\n**Remíza – obránce drží:** kdo daného počtu dosáhl první, ten provincii drží. Musíte ho překonat, dorovnat nestačí.\n\nKaždá držená provincie na konci hry = **+{bonusProvincie} bodů**.' },
+      { id: 'karty', styl: '', nadpis: '🃏 Karty', text: '{seznamKaret}' },
+      { id: 'prokleti', styl: '', nadpis: '💀 Prokleté úkoly', text: 'Prokletí dorazí do slotu po vašem příštím splněném úkolu. Je za méně bodů a nejde vyměnit za body (jen kartou Mulligan). Tým může mít nejvýš {maxProkleti} prokletí najednou.' },
+      { id: 'zmrazeni', styl: '', nadpis: '❄️ Zmrazení tabulky', text: '{zmrazeniMinut} minut před koncem zamrzne veřejné pořadí bodů. Vlastní body vidíte dál a provincie zůstávají živé až do konce.' },
+      { id: 'bezpecnost', styl: '', nadpis: '⚠️ Bezpečnost', text: window.BEZPECNOST.map(function (x) { return '- ' + x; }).join('\n') }
+    ];
+  }
+  function pravidlaPromenne(f) {
+    var c = L.cfg(S), v = {};
+    Object.keys(c).forEach(function (k) { v[k] = typeof c[k] === 'boolean' ? (c[k] ? 'ano' : 'ne') : c[k]; });
+    v.srazCas = c.srazCas || (f.end ? hodiny(f.end) : 'upřesní organizátor');
+    v.konecHry = f.end ? hodiny(f.end) : '(čas konce ještě není nastaven)';
+    v.zmrazeniCas = f.end ? hodiny(f.freezeAt) : '(čas zmrazení ještě není nastaven)';
+    v.seznamProvincii = window.PROVINCIE.map(function (p) { return '- **' + p.cislo + '. ' + p.nazev + '** – ' + p.hranice; }).join('\n');
+    v.seznamKaret = L.karty(S).filter(function (k) { return k.aktivni; }).map(function (k) { return '- ' + k.ikona + ' **' + k.nazev + '**: ' + L.popisKarty(k); }).join('\n');
+    return v;
+  }
+  /* Výchozí sekce (případně upravené v aplikaci) a za nimi sekce přidané organizátorem. */
+  function pravidlaSekce() {
+    var r = S.rules || {};
+    var l = pravidlaVychozi().map(function (d) {
+      var ed = r[d.id] || {};
+      return { id: d.id, styl: d.styl, nadpis: ed.nadpis || d.nadpis, text: ed.text || d.text, skryta: !!ed.skryta, vlastni: false, upraveno: !!r[d.id] };
+    });
+    Object.keys(r).filter(function (id) { return r[id].vlastni; }).sort(function (a, b) { return (r[a].poradi || 0) - (r[b].poradi || 0); }).forEach(function (id) {
+      l.push({ id: id, styl: '', nadpis: r[id].nadpis || 'Bez názvu', text: r[id].text || '', skryta: !!r[id].skryta, vlastni: true, upraveno: true });
+    });
+    return l;
+  }
+  function dosad(text, v) { return text.replace(/\{(\w+)\}/g, function (m, k) { return Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m; }); }
+  function mdHtml(raw) {
+    var out = '', ul = [], p = [];
+    function inl(x) { return e(x).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>'); }
+    function odstavec() { if (p.length) { out += '<p>' + p.join('<br>') + '</p>'; p = []; } }
+    function seznam() { if (ul.length) { out += '<ul>' + ul.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>'; ul = []; } }
+    String(raw).split('\n').forEach(function (r) {
+      r = r.replace(/\s+$/, '');
+      if (/^\s*[-•] /.test(r)) { odstavec(); ul.push(inl(r.replace(/^\s*[-•] /, ''))); }
+      else if (!r.trim()) { odstavec(); seznam(); }
+      else { seznam(); p.push(inl(r)); }
+    });
+    odstavec(); seznam();
+    return out;
+  }
+  function vykresliSekci(sec, v) {
+    return '<div class="box ' + sec.styl + '"><h3 style="margin-bottom:6px">' + e(sec.nadpis) + '</h3>' + mdHtml(dosad(sec.text, v)) + '</div>';
+  }
   function boxSraz(f) {
-    var c = L.cfg(S);
-    var cas = c.srazCas || (f.end ? hodiny(f.end) : 'upřesní organizátor');
-    return '<div class="box pozor"><h3>🚆 Sraz před odjezdem vlaku</h3><p><b>Kde:</b> ' + e(c.srazMisto) + '</p><p><b>Kdy:</b> ' + e(cas) + '</p><p>' + e(c.vlakInfo) + '</p><p><b>Penalizace za zpoždění: −' + c.penaleZaMinutu + ' b. za každou započatou minutu.</b></p></div>';
+    var sec = pravidlaSekce().find(function (x) { return x.id === 'sraz'; });
+    return sec && !sec.skryta ? vykresliSekci(sec, pravidlaPromenne(f)) : '';
   }
 
   function tabInfo(f) {
-    var c = L.cfg(S);
-    return '<div class="box zakaz">🚫 PŘÍSNÝ ZÁKAZ POUŽÍVÁNÍ AI PŘI HŘE</div>' + boxSraz(f) +
-      '<div class="box"><h3>✅ Povolené pomůcky</h3><ul><li>Mapy.cz</li><li>IDOS a PID Lítačka</li></ul></div>' +
-      '<div class="box"><h3>🎯 Úkoly</h3><ul><li>Máte vždy 3 úkoly: lehký, střední a těžký. Když kategorie dojde, přijde úkol z jiné.</li><li>Po splnění ťukněte na „Splněno“ a vyberte provincii, kde jste úkol dokončili.</li><li>Fotky a videa posílejte do ' + e(c.skupinaProFotky) + '.</li><li>Výměna úkolu stojí ' + c.cenaVymeny + ' b. a nepočítá se do zisku karty.</li><li>Za každé ' + c.ukoluNaKartu + ' splněné úkoly dostanete náhodnou kartu.</li></ul></div>' +
-      '<div class="box"><h3>🗺️ Provincie</h3><p>Praha je rozdělená linkami metra A, B a C na 7 provincií. Hranice si hlídejte v Mapy.cz.</p><ul>' +
-      window.PROVINCIE.map(function (p) { return '<li><b>' + p.cislo + '. ' + e(p.nazev) + '</b> – ' + e(p.hranice) + '</li>'; }).join('') +
-      '</ul><p>Splněný úkol = +' + c.vlivZaUkol + ' vliv v dané provincii. Drží ji tým s nejvyšším vlivem.</p><p><b>Remíza – obránce drží:</b> kdo daného počtu dosáhl první, ten provincii drží. Musíte ho překonat, dorovnat nestačí.</p><p>Každá držená provincie na konci hry = <b>+' + c.bonusProvincie + ' bodů</b>.</p></div>' +
-      '<div class="box"><h3>🃏 Karty</h3><ul>' + L.karty(S).filter(function (k) { return k.aktivni; }).map(function (k) { return '<li>' + k.ikona + ' <b>' + e(k.nazev) + '</b>: ' + e(L.popisKarty(k)) + '</li>'; }).join('') + '</ul></div>' +
-      '<div class="box"><h3>💀 Prokleté úkoly</h3><p>Prokletí dorazí do slotu po vašem příštím splněném úkolu. Je za méně bodů a nejde vyměnit za body (jen kartou Mulligan). Tým může mít nejvýš ' + c.maxProkleti + ' prokletí najednou.</p></div>' +
-      '<div class="box"><h3>❄️ Zmrazení tabulky</h3><p>' + c.zmrazeniMinut + ' minut před koncem zamrzne veřejné pořadí bodů. Vlastní body vidíte dál a provincie zůstávají živé až do konce.</p></div>' +
-      '<div class="box"><h3>⚠️ Bezpečnost</h3><ul>' + window.BEZPECNOST.map(function (x) { return '<li>' + e(x) + '</li>'; }).join('') + '</ul></div>' +
+    var v = pravidlaPromenne(f);
+    return pravidlaSekce().filter(function (x) { return !x.skryta; }).map(function (x) { return vykresliSekci(x, v); }).join('') +
       '<div class="sloupec"><button class="btn sekundarni" data-a="kostka" data-n="1">🎲 Hodit kostkou</button><button class="btn sekundarni" data-a="kostka" data-n="2">🎲🎲 Hodit dvěma</button><button class="btn sekundarni" data-a="adminVstup">🔑 Organizátor</button><button class="btn nebezpeci" data-a="odhlasit">Odhlásit tým z tohoto telefonu</button></div>';
   }
 
@@ -366,6 +414,11 @@
     if (d.akce === 'body') return potvrd(d.nazev, L.popisKarty(d), 'Použít', function () { poslat(); });
     if (d.akce === 'mulligan') return potvrd(d.nazev, 'Opravdu zahodit všechny 3 úkoly a rozdat nové?', 'Rozdat nové', function () { poslat(); });
     var utok = d.akce === 'prokleti';
+    var cur = null;
+    if (utok) {
+      cur = k.prokl ? L.ukol(S, k.prokl) : null;
+      if (!cur || !cur.prokl || !cur.aktivni) return akce({ typ: 'losujProkleti', teamId: teamId, uid: uid }, function () { sheetPouzit(uid); });
+    }
     otevri({
       volba: null,
       html: function () {
@@ -373,8 +426,8 @@
         if (utok) {
           var max = L.cfg(S).maxProkleti;
           l = tymy().filter(function (x) { return x.id !== teamId; }).map(function (x) {
-            var plny = L.pocetProkleti(x) >= max;
-            return '<button class="volba ' + (me.volba === x.id ? 'vybrano' : '') + '" data-a="volbaCil" data-id="' + x.id + '"' + (plny ? ' disabled' : '') + '>' + puntik(x.color) + '<span>' + e(x.name) + (plny ? '<small>už má prokletí</small>' : '') + '</span></button>';
+            var plny = L.pocetProkleti(x) >= max, videl = x.curseSeen && x.curseSeen[cur.id];
+            return '<button class="volba ' + (me.volba === x.id ? 'vybrano' : '') + '" data-a="volbaCil" data-id="' + x.id + '"' + (plny ? ' disabled' : '') + '>' + puntik(x.color) + '<span>' + e(x.name) + (plny ? '<small>už má prokletí</small>' : videl ? '<small>tohle prokletí už jednou dostali</small>' : '') + '</span></button>';
           }).join('') || '<div class="box">Žádný jiný tým zatím nehraje.</div>';
         } else {
           l = window.PROVINCIE.filter(function (p) {
@@ -382,9 +435,10 @@
             return !tm.bets.some(function (b) { return b.province === p.id; });
           }).map(function (p) { return '<button class="volba ' + (me.volba === p.id ? 'vybrano' : '') + '" data-a="volbaCil" data-id="' + p.id + '"><span class="cislo">' + p.cislo + '</span><span>' + e(p.nazev) + '<small>' + e(p.hranice) + '</small></span></button>'; }).join('') || '<div class="box">Nejdřív musíte v některé provincii splnit úkol.</div>';
         }
-        return '<h2>' + d.ikona + ' ' + e(d.nazev) + '</h2><p class="tlumeny" style="margin-bottom:12px">' + e(L.popisKarty(d)) + '</p>' + l + tlacitka(utok ? '💀 Poslat' : 'Použít', utok ? 'nebezpeci' : 'hlavni', !me.volba);
+        var ukazka = utok ? '<article class="ukol prokl"><div class="pas"><span>💀 PROKLETÍ, které pošleš</span><span>' + cur.body + ' b.</span></div><div class="telo"><h3>' + e(cur.nazev) + '</h3><p class="zadani">' + e(cur.text) + '</p>' + (cur.postih ? '<p class="bonusek">Když se nepovede: −' + cur.postih + ' b.</p>' : '') + '</div></article><h2>Komu ho pošleš?</h2>' : '<p class="tlumeny" style="margin-bottom:12px">' + e(L.popisKarty(d)) + '</p>';
+        return '<h2>' + d.ikona + ' ' + e(d.nazev) + '</h2>' + ukazka + l + tlacitka(utok ? '💀 Poslat' : 'Použít', utok ? 'nebezpeci' : 'hlavni', !me.volba);
       },
-      potvrdit: function () { poslat(utok ? { cil: this.volba } : { province: this.volba }); }
+      potvrdit: function () { poslat(utok ? { cil: this.volba, ukol: cur.id } : { province: this.volba }); }
     });
   }
 
@@ -416,7 +470,7 @@
         return '<button class="zebr" style="width:100%;text-align:left" data-a="adminTym" data-id="' + r.t.id + '"><span class="misto">' + (i + 1) + '.</span>' + puntik(r.t.color) + '<span class="jm">' + e(r.t.name) + '<small>body ' + L.body(r.t) + ' + provincie ' + r.v.zaProvincie + ' + sázky ' + r.v.sazky + ' · splněno ' + r.t.doneCount + (L.pocetProkleti(r.t) ? ' · 💀' : '') + '</small></span><span class="pts">' + r.v.celkem + '</span></button>';
       }).join('') || '<div class="box">Zatím se nikdo nepřihlásil.</div>') +
       '<p class="tlumeny">Ťukni na tým pro úpravu bodů, vlivu a karet.</p>' +
-      '<h2>Nastavení</h2><div class="sloupec"><button class="btn sekundarni" data-a="adminPromenne">⚙️ Všechny proměnné</button><button class="btn sekundarni" data-a="adminUkoly">📝 Úkoly a bodování</button><button class="btn sekundarni" data-a="adminKarty">🃏 Karty a šance na ně</button></div>' +
+      '<h2>Nastavení</h2><div class="sloupec"><button class="btn sekundarni" data-a="adminPromenne">⚙️ Všechny proměnné</button><button class="btn sekundarni" data-a="adminUkoly">📝 Úkoly a bodování</button><button class="btn sekundarni" data-a="adminKarty">🃏 Karty a šance na ně</button><button class="btn sekundarni" data-a="adminPravidla">📖 Texty pravidel</button></div>' +
       '<h2>Provincie</h2><div class="box">' + mapa() + '</div>' + seznamProvincii(null) +
       '<h2>Nebezpečná zóna</h2><div class="sloupec"><button class="btn nebezpeci" data-a="adminReset">🗑 Resetovat hru</button><button class="btn sekundarni" data-a="adminOdejit">Odhlásit organizátora</button></div></main>';
   }
@@ -506,8 +560,38 @@
   }
   function sheetKartaDef(id) {
     var k = L.karta(S, id);
-    otevri({ html: function () { return '<h2>' + k.ikona + ' ' + e(k.nazev) + '</h2><label class="pole">Váha (šance na vylosování)<input id="kV" type="number" min="0" step="any" value="' + k.vaha + '"></label><label class="pole">Hodnota (dosadí se do popisu)<input id="kH" type="number" min="0" value="' + k.hodnota + '"></label><label class="zaskrt"><input id="kA" type="checkbox"' + (k.aktivni ? ' checked' : '') + '>Karta se losuje</label><button class="btn sekundarni siroke" data-a="kartaVychozi" data-id="' + id + '">Obnovit ze souboru</button>' + tlacitka('Uložit', 'hlavni'); },
-      potvrdit: function () { akce({ typ: 'adminKartaDef', id: id, patch: { vaha: Math.max(0, Number(document.getElementById('kV').value) || 0), hodnota: Math.max(0, Number(document.getElementById('kH').value) || 0), aktivni: document.getElementById('kA').checked } }, function (r) { toast(r.zprava); sheetKartyAdmin(); }); } });
+    otevri({ html: function () { return '<h2>' + k.ikona + ' ' + e(k.nazev) + '</h2><label class="pole">Název karty<input id="kN" maxlength="40" value="' + e(k.nazev) + '"></label><label class="pole">Ikona (jeden emoji)<input id="kI" maxlength="8" value="' + e(k.ikona) + '"></label><label class="pole">Popis (za <b>{h}</b> se dosadí hodnota)<textarea id="kP" rows="4">' + e(k.popis) + '</textarea></label><label class="pole">Váha (šance na vylosování)<input id="kV" type="number" min="0" step="any" value="' + k.vaha + '"></label><label class="pole">Hodnota (dosadí se do popisu)<input id="kH" type="number" min="0" value="' + k.hodnota + '"></label><label class="zaskrt"><input id="kA" type="checkbox"' + (k.aktivni ? ' checked' : '') + '>Karta se losuje</label><button class="btn sekundarni siroke" data-a="kartaVychozi" data-id="' + id + '">Obnovit ze souboru</button>' + tlacitka('Uložit', 'hlavni'); },
+      potvrdit: function () { akce({ typ: 'adminKartaDef', id: id, patch: { nazev: document.getElementById('kN').value.trim() || k.nazev, ikona: document.getElementById('kI').value.trim() || k.ikona, popis: document.getElementById('kP').value.trim() || k.popis, vaha: Math.max(0, Number(document.getElementById('kV').value) || 0), hodnota: Math.max(0, Number(document.getElementById('kH').value) || 0), aktivni: document.getElementById('kA').checked } }, function (r) { toast(r.zprava); sheetKartyAdmin(); }); } });
+  }
+
+  function sheetPravidla() {
+    otevri({ html: function () {
+      return '<h2>📖 Texty pravidel</h2><button class="btn siroke" data-a="pravidloNove">➕ Přidat novou sekci</button><div class="mezera"></div>' +
+        pravidlaSekce().map(function (x) { return '<button class="volba" data-a="pravidloEdit" data-id="' + x.id + '"><span style="flex:1">' + (x.skryta ? '🚫 ' : '') + e(x.nadpis) + '<small>' + (x.vlastni ? 'vlastní sekce' : x.upraveno ? 'výchozí sekce · upraveno' : 'výchozí sekce') + (x.skryta ? ' · skryto' : '') + '</small></span></button>'; }).join('') + tlacitka();
+    } });
+  }
+  function napovedaPravidel() {
+    var k = Object.keys(pravidlaPromenne(L.faze(S, ted()))).map(function (x) { return '{' + x + '}'; }).join(' ');
+    return '<div class="box tlumeny">Řádek začínající „- “ je odrážka, prázdný řádek odděluje odstavce, <b>**tučně**</b> se píše do dvojitých hvězdiček. Texty ve složených závorkách se dosadí samy, takže při změně čísla v proměnných se pravidla opraví taky.<br><br>Dostupné: ' + e(k) + '</div>';
+  }
+  function sheetPravidlo(id) {
+    var sec = pravidlaSekce().find(function (x) { return x.id === id; }); if (!sec) return;
+    otevri({ html: function () {
+      return '<h2>Úprava sekce</h2><label class="pole">Nadpis<input id="rN" maxlength="80" value="' + e(sec.nadpis) + '"></label><label class="pole">Text<textarea id="rT" rows="12">' + e(sec.text) + '</textarea></label>' + napovedaPravidel() +
+        '<label class="zaskrt"><input id="rS" type="checkbox"' + (sec.skryta ? '' : ' checked') + '>Sekce se hráčům zobrazuje</label>' +
+        (sec.vlastni ? '<button class="btn nebezpeci siroke" data-a="pravidloSmaz" data-id="' + id + '">🗑 Smazat sekci</button>' : sec.upraveno ? '<button class="btn sekundarni siroke" data-a="pravidloVychozi" data-id="' + id + '">Obnovit výchozí text</button>' : '') + tlacitka('Uložit', 'hlavni');
+    }, potvrdit: function () {
+      var t = document.getElementById('rT').value.trim();
+      if (!t) return toast('Text nesmí být prázdný. Chceš-li sekci schovat, odškrtni její zobrazování.', true);
+      akce({ typ: 'adminPravidlo', id: id, patch: { nadpis: document.getElementById('rN').value.trim() || sec.nadpis, text: t, skryta: !document.getElementById('rS').checked } }, function (r) { toast(r.zprava); sheetPravidla(); });
+    } });
+  }
+  function sheetPravidloNove() {
+    otevri({ html: function () {
+      return '<h2>➕ Nová sekce pravidel</h2><label class="pole">Nadpis<input id="rN" maxlength="80" placeholder="např. 📸 Fotky a videa"></label><label class="pole">Text<textarea id="rT" rows="10"></textarea></label>' + napovedaPravidel() + tlacitka('Přidat', 'hlavni');
+    }, potvrdit: function () {
+      akce({ typ: 'adminPravidloNove', nadpis: document.getElementById('rN').value, text: document.getElementById('rT').value }, function (r) { toast(r.zprava); sheetPravidla(); });
+    } });
   }
 
   function sheetReset() {
@@ -584,6 +668,11 @@
     adminKarty: sheetKartyAdmin,
     adminKartaDef: function (el) { sheetKartaDef(el.dataset.id); },
     kartaVychozi: function (el) { akce({ typ: 'adminKartaDef', id: el.dataset.id, patch: null }); },
+    adminPravidla: sheetPravidla,
+    pravidloNove: sheetPravidloNove,
+    pravidloEdit: function (el) { sheetPravidlo(el.dataset.id); },
+    pravidloVychozi: function (el) { akce({ typ: 'adminPravidlo', id: el.dataset.id, patch: null }, function () { toast('Obnoven výchozí text.'); sheetPravidla(); }); },
+    pravidloSmaz: function (el) { var id = el.dataset.id; potvrd('Smazat sekci?', 'Sekce zmizí z pravidel všem hráčům.', 'Smazat', function () { akce({ typ: 'adminPravidlo', id: id, patch: null }, function () { toast('Sekce smazána.'); sheetPravidla(); }); }, 'nebezpeci'); },
     adminReset: sheetReset
   };
 

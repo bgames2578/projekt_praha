@@ -58,6 +58,7 @@
     s.settings = s.settings || {};
     s.taskEdits = s.taskEdits || {};
     s.customTasks = s.customTasks || {};
+    s.rules = s.rules || {};
     s.cardEdits = s.cardEdits || {};
     s.teams = s.teams || {};
     s.influence = s.influence || {};
@@ -238,7 +239,13 @@
       k = list.find(function (x) { r -= Number(x.vaha); return r < 0; }) || list[list.length - 1];
     }
     if (!k) return null;
-    t.cards.push({ uid: 'k' + (++s.seq), id: k.id, t: env.now, armed: false });
+    var nova = { uid: 'k' + (++s.seq), id: k.id, t: env.now, armed: false };
+    /* Karta Prokletý úkol má prokletí vylosované hned, aby ho odesílatel viděl dřív, než vybere oběť. */
+    if (k.akce === 'prokleti') {
+      var aktivni = prokleteUkoly(s).filter(function (u) { return u.aktivni; });
+      if (aktivni.length) nova.prokl = nahodne(aktivni, env).id;
+    }
+    t.cards.push(nova);
     zapis(s, t, 'karta', (duvod || 'Nová karta') + ': ' + k.ikona + ' ' + k.nazev, env);
     return k.id;
   }
@@ -252,11 +259,14 @@
 
   function pocetProkleti(t) { return t.curseQueue.length + t.slots.filter(function (x) { return x.prokl && x.ukol; }).length; }
 
-  function vyberProkleti(s, cil, env) {
+  function vyberProkleti(s, env) {
     var vse = prokleteUkoly(s).filter(function (u) { return u.aktivni; });
-    var nove = vse.filter(function (u) { return !cil.curseSeen[u.id]; });
     if (!vse.length) chyba('Není k dispozici žádný prokletý úkol.');
-    return nahodne(nove.length ? nove : vse, env).id;
+    return nahodne(vse, env).id;
+  }
+  function platneProkleti(s, id) {
+    var u = id ? ukol(s, id) : null;
+    return u && u.prokl && u.aktivni ? u : null;
   }
   function zaradProkleti(s, cil, ukolId, odId, env) {
     var c = cfg(s);
@@ -267,9 +277,9 @@
       zapis(s, cil, 'prokleti', 'Na váš tým míří prokletí' + kdo + '! Dorazí po vašem příštím splněném úkolu.', env);
     }
   }
-  function posliProkleti(s, od, cil, env) {
+  function posliProkleti(s, od, cil, env, ukolId) {
     var c = cfg(s);
-    var ukolId = vyberProkleti(s, cil, env);
+    var nazevProkleti = ' „' + ukol(s, ukolId).nazev + '“';
     var obrana = ['odraz', 'blok'].map(function (a) {
       return cil.cards.find(function (x) { var d = karta(s, x.id); return d && d.typ === 'pasivni' && d.akce === a; });
     }).filter(Boolean)[0];
@@ -278,7 +288,7 @@
     if (!obrana) {
       zaradProkleti(s, cil, ukolId, od.id, env);
       zapis(s, od, 'info', 'Prokletí odesláno týmu ' + cil.name + '.', env);
-      return 'Prokletí odesláno týmu ' + cil.name + '. 😈';
+      return 'Prokletí' + nazevProkleti + ' odesláno týmu ' + cil.name + '. 😈';
     }
     var druh = karta(s, obrana.id).akce;
     seberKartu(cil, obrana.uid);
@@ -439,13 +449,24 @@
         var cil = s.teams[a.cil];
         if (!cil || cil.id === t.id) chyba('Vyber cílový tým.');
         if (pocetProkleti(cil) >= c.maxProkleti) chyba('Tenhle tým už prokletí má. Vyber jiný.');
+        var cur = platneProkleti(s, m.c.prokl);
+        var ukolId = cur ? cur.id : vyberProkleti(s, env);
+        if (a.ukol && a.ukol !== ukolId) chyba('Prokletí na kartě se mezitím změnilo. Otevři kartu znovu.');
         seberKartu(t, a.uid);
-        return { zprava: posliProkleti(s, t, cil, env) };
+        return { zprava: posliProkleti(s, t, cil, env, ukolId) };
       } else {
         chyba('Tato karta funguje sama nebo se používá při splnění úkolu.');
       }
       zapis(s, t, 'info', k.ikona + ' ' + k.nazev + ': ' + zprava, env);
       return { zprava: zprava };
+    },
+
+    /* Pro karty získané dřív (bez vylosovaného prokletí) nebo když prokletí mezitím zmizelo. */
+    losujProkleti: function (s, a, env) {
+      var t = tym(s, a.teamId), m = mojeKarta(s, t, a.uid);
+      if (m.def.akce !== 'prokleti') chyba('Tato karta prokletí neposílá.');
+      if (!platneProkleti(s, m.c.prokl)) m.c.prokl = vyberProkleti(s, env);
+      return {};
     },
 
     casovac: function (s, a, env) {
@@ -560,6 +581,22 @@
         t.slots.forEach(function (x, i) { if (x.ukol === a.id) { x.ukol = null; x.prokl = false; losuj(s, t, i, env); } });
       });
       return { zprava: 'Úkol smazán.' };
+    },
+    /* Texty pravidel: s.rules[id] = {nadpis, text, skryta, vlastni, poradi}; patch null = obnovit výchozí / smazat vlastní */
+    adminPravidlo: function (s, a) {
+      if (!a.patch) { delete s.rules[a.id]; return { zprava: 'Hotovo.' }; }
+      var cur = s.rules[a.id] || {}, p = a.patch;
+      var o = { nadpis: String(p.nadpis || '').slice(0, 80), text: String(p.text || '').slice(0, 4000), skryta: !!p.skryta };
+      if (cur.vlastni) { o.vlastni = true; o.poradi = cur.poradi; }
+      s.rules[a.id] = o;
+      return { zprava: 'Pravidla uložena.' };
+    },
+    adminPravidloNove: function (s, a) {
+      var nadpis = String(a.nadpis || '').trim().slice(0, 80), text = String(a.text || '').trim().slice(0, 4000);
+      if (!nadpis || !text) chyba('Vyplň nadpis i text.');
+      var id = 'v' + (++s.seq);
+      s.rules[id] = { nadpis: nadpis, text: text, skryta: false, vlastni: true, poradi: s.seq };
+      return { zprava: 'Sekce přidána.' };
     },
     adminKartaDef: function (s, a) {
       if (a.patch) s.cardEdits[a.id] = a.patch; else delete s.cardEdits[a.id];
